@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find /Users/renanfortunato/Documents/projects/Go/go_services/go_app_base -type d | sort | head -50)",
+      "Read(//Users/renanfortunato/Documents/projects/Go/go_services/go_app_base/**)",
+      "Bash(gofmt -w internal/shared/kernel/errors/)",
+      "Bash(gofmt -l internal/shared/kernel/errors/)"
+    ]
+  }
+}

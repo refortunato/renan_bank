@@ -10,30 +10,62 @@ Objetivo principal: aprender concorrência segura, consistência de dados e dom�
 - **pgx/v5** — driver direto, sem ORM
 - **SQL explícito** — queries legíveis e rastreáveis
 
+## Arquitetura
+
+DDD (Domain-Driven Design) com Clean Architecture:
+
+```
+internal/<aggregate>/
+├── <aggregate>.go        ← Aggregate Root, Value Objects, erros de domínio
+├── repository.go         ← interface do repositório (depende só do domínio)
+├── usecase/              ← orquestração: busca, chama domínio, persiste
+└── store/
+    └── pg_repository.go  ← implementação PostgreSQL
+```
+
+Regra de dependência: domínio não conhece banco, HTTP ou qualquer infra.
+Use cases conhecem o domínio e as interfaces de repositório.
+Infra (store/, controllers/) conhece tudo.
+
 ## Domínio
 
-Entidades principais:
+Aggregates e seus invariantes:
 
-- `Account` — conta bancária com titular, saldo (em centavos) e moeda
-- `Transfer` — transferência entre duas contas (origem e destino)
-- `Transaction` — registro imutável de cada movimentação
-
-Regras de negócio invariáveis:
-- Saldo nunca pode ficar negativo após uma transferência
-- Transferências entre moedas diferentes exigem conversão explícita
-- Todo débito gera um crédito correspondente (partidas dobradas)
-- Transferências são atômicas: ou completam totalmente ou não acontecem
+- `Account` (Aggregate Root)
+  - Value Object: `Money{amount int64, currency string}`
+  - Invariante: saldo nunca fica negativo
+- `Transfer` (Aggregate Root)
+  - Entidades filhas: `TransactionEntry` (debit + credit)
+  - Invariante: débito e crédito existem juntos ou não existem (partidas dobradas)
+  - Invariante: contas de origem e destino são diferentes
+  - Conversão de moeda explícita se currencies diferentes
 
 ## Layout do projeto
 
 ```
-cmd/server/          → entrypoint da aplicação
-internal/account/    → domínio de contas
-internal/transfer/   → lógica de transferência (área crítica de concorrência)
-internal/transaction/→ registro de movimentações
-internal/currency/   → conversão e validação de moedas
-migrations/          → arquivos SQL de migração
+cmd/server/                        → entrypoint e wiring de dependências (composição root)
+internal/
+├── account/                       → módulo Account
+│   ├── core/domain/               → Account aggregate, Money value object
+│   ├── core/application/          → use cases, repository interfaces
+│   ├── infra/repositories/        → implementação PostgreSQL
+│   └── entrypoint/web/controllers/→ HTTP controller agnóstico ao framework
+├── transfer/                      → módulo Transfer (área crítica de concorrência)
+│   ├── core/domain/               → Transfer aggregate, TransactionEntry
+│   ├── core/application/          → use cases, application services, interfaces
+│   ├── infra/repositories/
+│   └── entrypoint/web/controllers/
+├── currency/                      → conversão e validação de moedas
+│   ├── core/domain/
+│   ├── core/application/gateways/ → interface para API de câmbio externa
+│   └── infra/gateways/            → implementação do client de câmbio
+└── shared/                        → código compartilhado entre módulos
+    ├── kernel/                    → conceitos de domínio/aplicação (errors, pagination, identifier)
+    └── platform/                  → cross-cutting técnico (web/advisor, logger, observability, server)
+migrations/                        → arquivos SQL de migração
 ```
+
+Consulte `rules/architecture.md` para a regra completa de estrutura e dependências.
 
 ## O que NÃO fazer
 
